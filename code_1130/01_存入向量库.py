@@ -6,14 +6,16 @@
 @Version : 1.0
 """
 
+import os
+from dotenv import load_dotenv
+load_dotenv(override=True)
 from langchain_chroma import Chroma
 from langchain_community.document_loaders import TextLoader,UnstructuredWordDocumentLoader
 import re
 import json
 from langchain_openai import OpenAIEmbeddings
-import os
-from dotenv import load_dotenv
-load_dotenv(override=True)
+from langchain_text_splitters import RecursiveCharacterTextSplitter  #按固定字符分块
+
 
 embedding_model = OpenAIEmbeddings(
     model=os.getenv("EMBED_MODEL"),
@@ -96,6 +98,7 @@ text_spliter=MarkdownHeaderTextSplitter(
     headers_to_split_on=headers_to_split_on,
     strip_headers=False, #保留标题文本内容
 )
+text_splitter=RecursiveCharacterTextSplitter(chunk_size=512)
 result=text_spliter.split_text(text_markdown)
 # print(f"总共分成了{len(result)}块")
 # for i,text in enumerate(result):

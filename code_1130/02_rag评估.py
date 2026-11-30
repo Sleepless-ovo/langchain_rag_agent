@@ -46,7 +46,7 @@ eval_embedding_model=OpenAIEmbeddings(
     check_embedding_ctx_length=False,  # 长文本检查
 )
 
-MAX_WORKERS = 2
+MAX_WORKERS = 4
 
 SYSTEM_PROMPT = """
     你是一个专业的民法典专家。
@@ -206,7 +206,7 @@ def main():
     #将rag系统生成的答案和检索得到的上下文，转换为ragas的样本格式
     samples=[
         SingleTurnSample(
-            user_input=item["rewritten_query"],
+            user_input=item["question"],
             response=item["answer"],
             retrieved_contexts=item["contexts"],
             reference=item["ground_truth_answer"]
