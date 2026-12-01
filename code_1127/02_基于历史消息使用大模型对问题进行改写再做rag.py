@@ -222,9 +222,9 @@ while True:
         print(chunk, end="", flush=True)
     print()
 
-    # 查看记忆
-    print("=====记忆如下====")
-    print(store["001"].messages)
+    # # 查看记忆
+    # print("=====记忆如下====")
+    # print(store["001"].messages)
 
 
 
