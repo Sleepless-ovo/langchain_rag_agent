@@ -44,15 +44,15 @@ from ragas.llms import LangchainLLMWrapper
 from ragas.embeddings import LangchainEmbeddingsWrapper
 
 # =====================================================================
-#  0. 参数配置（按表「版本差异对比」，沿用 03/04 你的口径）
+#  0. 参数配置（按表「版本差异对比」，沿用 03/04 ）
 # =====================================================================
 MAX_WORKERS = 4
 
-# 召回规模：向量 / BM25 各 3 条，RRF 取 4，精排取 2（你的版本）
-VECTOR_K = 3
-BM25_K = 3
-RRF_TOP_N = 4
-RERANK_TOP_N = 2
+# 召回规模：向量 / BM25 各 3 条，RRF 取 4，精排取 2
+VECTOR_K = 10
+BM25_K = 10
+RRF_TOP_N = 10
+RERANK_TOP_N = 4
 RERANK_SCORE_THRESHOLD = 0.1
 RRF_K = 10          # 你的版本用 10（课堂版 06 是 60，对比项见 xlsx）
 
@@ -62,8 +62,8 @@ RRF_K = 10          # 你的版本用 10（课堂版 06 是 60，对比项见 xl
 # RAG 生成用的大模型
 llm = ChatOpenAI(
     model=os.getenv("MODEL_NAME"),
-    api_key=os.getenv("DEEPSEEK_API_KEY"),
-    base_url=os.getenv("DEEPSEEK_BASE_URL"),
+    api_key=os.getenv("AGNES_API_KEY"),
+    base_url=os.getenv("AGNES_BASE_URL"),
     max_retries=3,          # 06 的优势：配了重试
     request_timeout=30,     # 06 的优势：配了超时
 )
@@ -134,7 +134,6 @@ similarityretriever = index.as_retriever(search_type="similarity", search_kwargs
 
 # BM25 稀疏检索：jieba 分词 + 中文停用词过滤（你 01 版的优化）
 data = index.get(include=['documents', 'metadatas'])
-all_texts = [t for t in data['documents'] if t and t.strip()]
 all_documents = [
     Document(page_content=text, metadata=meta or {}, id=id_)
     for text, meta, id_ in zip(data['documents'], data['metadatas'], data['ids'])
@@ -157,11 +156,6 @@ bm25retriever.k = BM25_K
 
 def reciprocal_rank_fusion(results: dict, k=RRF_K, top_n=RRF_TOP_N):
     """RRF 融合：rank 从 1 开始，处理 doc_map 的 metadata 覆盖问题（你 06 的优势点）。"""
-    for source, docs in results.items():
-        source_name = "向量检索" if source == "vector" else "BM25检索"
-        # 调试信息已按需保留，生产可注释
-        pass
-
     doc_scores = {}
     doc_map = {}
     weights = {"vector": 0.5, "bm25": 0.5}
@@ -222,7 +216,7 @@ def rerank_node(inputs: dict, top_n=RERANK_TOP_N, score_threshold=RERANK_SCORE_T
         except Exception as e:
             if attempt == max_retries - 1:
                 print(f"[精排接口失败，降级为 RRF 原始候选] {e}")
-                return docs            # 兜底：返回精排前的候选，保证不空
+                return docs[:top_n]            # 兜底：返回精排前的候选，保证不空
             time.sleep(backoff ** attempt)   # 指数退避
 
     result = response.json().get("results", [])
@@ -254,16 +248,6 @@ final_retriever = (
     | RunnableLambda(reciprocal_rank_fusion)   # RRF 融合
 )
 
-# 精排检索链路：RRF 之后接精排
-rerank_retriever = (
-    RunnableParallel(
-        query=lambda s: s,                        # 透传 search_query
-        docs=RunnableParallel(vector=similarityretriever, bm25=bm25retriever)
-              | RunnableLambda(reciprocal_rank_fusion),
-    )
-    | RunnableLambda(rerank_node)
-)
-
 # =====================================================================
 #  4. RAG 链路：改写 -> 检索(精排) -> 生成
 # =====================================================================
@@ -290,8 +274,7 @@ def run_rag_chain(question, raw_history):
 
     # RRF 融合后的候选（精排前）
     rrf_docs = final_retriever.invoke(search_query)
-    # 精排后的结果（带空结果兜底）
-    docs = rerank_retriever.invoke(search_query)
+    docs = rerank_node({"query": search_query, "docs": rrf_docs})
 
     context = "\n".join([doc.page_content for doc in docs])
     answer = (rag_prompt | llm | StrOutputParser()).invoke(
@@ -347,8 +330,8 @@ def collect_rag_outputs(item):
         # 精排之后
         "hit": rerank_hit,
         "mrr": rerank_mrr,
+        "rerank_fallback": not any("rerank_score" in (d.metadata or {}) for d in docs),
     }
-
 
 # =====================================================================
 #  5. 主流程
@@ -377,6 +360,10 @@ def main():
         print(f"  精排后 检索到的法条: {r['retrieved_docs_ids']}  hit={r['hit']} mrr={r['mrr']:.2f}")
         print("-" * 50)
     print("=" * 58 + "\n")
+
+    n = len(records)
+    for name, h, m in [("RRF 后", "rrf_hit", "rrf_mrr"), ("精排后", "hit", "mrr")]:
+        print(f"{name}: Hit Rate={sum(r[h] for r in records) / n:.3f}  MRR={sum(r[m] for r in records) / n:.3f}")
 
     # 3. RAGAS 评估（user_input 用原始问题，你的 03/04 口径）
     metrics = [
