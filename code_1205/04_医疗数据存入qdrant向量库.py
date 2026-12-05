@@ -138,7 +138,7 @@ if __name__ == '__main__':
     # 创建集合
     qdrant_client.create_collection(
         collection_name=collection_name,
-        vector_config=VectorParams(
+        vectors_config=VectorParams(
             size=vector_size,
             distance=Distance.COSINE,
         ),
@@ -147,11 +147,22 @@ if __name__ == '__main__':
             ef_construct=200
         )
     )
+    # 创建qdrant payload索引, 方便过滤元数据
+    payload_index_fields = {
+        "metadata_source": models.PayloadSchemaType.KEYWORD, # 字符串精确匹配
+        "metadata.category": models.PayloadSchemaType.KEYWORD,
+    }
+    for field_name,schema in payload_index_fields.items():
+        qdrant_client.create_payload_index(
+            collection_name=collection_name,
+            field_name=field_name,
+            field_schema=schema,
+        )
 
     vector_store=QdrantVectorStore(
         client=qdrant_client,
         collection_name=collection_name,
-        embedding_model=embedding_model,
+        embedding=embedding_model,
     )
     # 将自定义的doc_ids转换为Qdrant的UUID格式
     qdrant_uuids=[
