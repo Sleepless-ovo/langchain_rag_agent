@@ -16,7 +16,8 @@ llm = ChatOpenAI(
     base_url=os.getenv("LLM_BASE_URL"),
     api_key=os.getenv("LLM_API_KEY"),
     extra_body={"thinking":{"type":"disabled"}},
-    profile={"structured_output": True}
+    profile={"structured_output": True},
+    max_retries=6,
 )
 
 if __name__ == "__main__":
